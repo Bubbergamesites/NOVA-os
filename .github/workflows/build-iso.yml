@@ -1,3 +1,4 @@
+
 name: Build NOVA OS ISO
 
 on:
@@ -13,30 +14,41 @@ permissions:
 
 jobs:
   build:
-    name: Build Fedora-based NOVA ISO
-    # This must be a dedicated Fedora Linux runner, not a shared/public runner.
-    runs-on: [self-hosted, linux, x64, nova-iso-builder]
+    name: Build Fedora 45 NOVA ISO
+    runs-on: ubuntu-latest
     timeout-minutes: 360
 
     steps:
       - name: Check out source
         uses: actions/checkout@v4
 
-      - name: Check builder prerequisites
-        shell: bash
-        run: |
-          set -euo pipefail
-          command -v livemedia-creator
-          command -v ksvalidator
-          test -n "${FEDORA_INSTALL_ISO:-}"
-          test -f "$FEDORA_INSTALL_ISO"
-          ksvalidator installer/nova.ks
+      - name: Show runner disk space
+        run: df -h
 
-      - name: Build ISO
+      - name: Build ISO inside Fedora 45 container
         shell: bash
         env:
           NOVA_VERSION: ${{ inputs.version }}
-        run: ./scripts/build-iso.sh "$NOVA_VERSION"
+        run: |
+          set -Eeuo pipefail
+          docker run --rm --privileged \
+            -e NOVA_VERSION="$NOVA_VERSION" \
+            -v "$GITHUB_WORKSPACE:/workspace" \
+            -w /workspace \
+            fedora:45 bash -Eeuo pipefail -c '
+              dnf install -y lorax pykickstart curl
+              ksvalidator installer/nova.ks
+
+              mkdir -p build/downloads build/out
+              ISO="$PWD/build/downloads/Fedora-Everything-netinst-x86_64-45-1.1.iso"
+              curl --fail --location --retry 5 \
+                "https://download.fedoraproject.org/pub/fedora/linux/releases/45/Everything/x86_64/iso/Fedora-Everything-netinst-x86_64-45-1.1.iso" \
+                --output "$ISO"
+
+              export FEDORA_INSTALL_ISO="$ISO"
+              export NOVA_BUILD_MODE=no-virt
+              ./scripts/build-iso.sh "$NOVA_VERSION"
+            '
 
       - name: Upload ISO and checksum
         uses: actions/upload-artifact@v4
