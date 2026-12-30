@@ -1,0 +1,19 @@
+# Build outputs
+/build/out/
+/build/tmp/
+/build/cache/
+*.iso
+*.sha256
+*.log
+anaconda/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

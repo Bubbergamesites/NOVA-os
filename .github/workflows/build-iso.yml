@@ -1,0 +1,49 @@
+name: Build NOVA OS ISO
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "NOVA version to build"
+        required: true
+        default: "0.1-dev"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build Fedora-based NOVA ISO
+    # This must be a dedicated Fedora Linux runner, not a shared/public runner.
+    runs-on: [self-hosted, linux, x64, nova-iso-builder]
+    timeout-minutes: 360
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Check builder prerequisites
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v livemedia-creator
+          command -v ksvalidator
+          test -n "${FEDORA_INSTALL_ISO:-}"
+          test -f "$FEDORA_INSTALL_ISO"
+          ksvalidator installer/nova.ks
+
+      - name: Build ISO
+        shell: bash
+        env:
+          NOVA_VERSION: ${{ inputs.version }}
+        run: ./scripts/build-iso.sh "$NOVA_VERSION"
+
+      - name: Upload ISO and checksum
+        uses: actions/upload-artifact@v4
+        with:
+          name: NOVA-OS-${{ inputs.version }}-x86_64
+          path: |
+            build/out/*.iso
+            build/out/*.sha256
+          if-no-files-found: error
+          retention-days: 14
