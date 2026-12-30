@@ -1,3 +1,4 @@
+
 name: Build NOVA OS ISO
 
 on:
@@ -13,31 +14,41 @@ permissions:
 
 jobs:
   build:
-    name: Build NOVA OS from Kubuntu
-    runs-on: ubuntu-24.04
-    timeout-minutes: 240
+    name: Build Fedora 45 NOVA ISO
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
     steps:
       - name: Check out NOVA source
         uses: actions/checkout@v4
 
-      - name: Free runner disk space
-        run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
-            /opt/hostedtoolcache/CodeQL /usr/local/share/boost
-          df -h /
+      - name: Show runner disk space
+        run: df -h
 
-      - name: Install ISO remaster tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            squashfs-tools xorriso rsync zstd cpio \
-            initramfs-tools-core curl
-
-      - name: Build NOVA OS
+      - name: Build ISO inside Fedora 45 container
+        shell: bash
         env:
           NOVA_VERSION: ${{ inputs.version }}
-          KUBUNTU_RELEASE: "24.04"
-        run: sudo -E bash build/build-iso.sh
+        run: |
+          set -Eeuo pipefail
+          docker run --rm --privileged \
+            -e NOVA_VERSION="$NOVA_VERSION" \
+            -v "$GITHUB_WORKSPACE:/workspace" \
+            -w /workspace \
+            fedora:45 bash -Eeuo pipefail -c '
+              dnf install -y lorax pykickstart curl
+              ksvalidator installer/nova.ks
+
+              mkdir -p build/downloads build/out
+              ISO="$PWD/build/downloads/Fedora-Everything-netinst-x86_64-45-1.1.iso"
+              curl --fail --location --retry 5 \
+                "https://download.fedoraproject.org/pub/fedora/linux/releases/45/Everything/x86_64/iso/Fedora-Everything-netinst-x86_64-45-1.1.iso" \
+                --output "$ISO"
+
+              export FEDORA_INSTALL_ISO="$ISO"
+              export NOVA_BUILD_MODE=no-virt
+              ./scripts/build-iso.sh "$NOVA_VERSION"
+            '
+
 
       - name: Upload NOVA ISO
         uses: actions/upload-artifact@v4
