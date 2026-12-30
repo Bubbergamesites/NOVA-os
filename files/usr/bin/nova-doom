@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Chocolate Doom with the free Freedoom game data
+wad=$(rpm -ql freedoom | grep -i 'freedoom1\.wad$' | head -n1)
+[ -n "$wad" ] || { kdialog --error "Freedoom data not found."; exit 1; }
+exec chocolate-doom -iwad "$wad" "$@"

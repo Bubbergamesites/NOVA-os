@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+pick=$(kdialog --title "NOVA Settings" --menu "What do you want to change?" \
+  theme "Accent color" store "Theme marketplace (KDE Store)" \
+  gaming "Toggle Gaming Mode" system "All system settings") || exit 0
+case $pick in
+  theme)
+    c=$(kdialog --menu "Accent color" "#6e56ff" "Nova blue-purple" "#2f7de1" "Blue" \
+      "#9b4dca" "Purple" "#1f9d73" "Green" "#d9467a" "Rose") || exit 0
+    plasma-apply-colorscheme --accent-color "$c" ;;
+  store) systemsettings kcm_lookandfeel ;;
+  gaming) nova-gaming ;;
+  system) systemsettings ;;
+esac

@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=NOVA Settings
+Exec=nova-settings
+Icon=preferences-system
+Categories=System;

@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Freedoom
+Exec=nova-doom
+Icon=applications-games
+Categories=Game;

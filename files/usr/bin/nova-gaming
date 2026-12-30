@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Toggle the performance power profile (hardware permitting)
+svc=org.freedesktop.UPower.PowerProfiles
+obj=/org/freedesktop/UPower/PowerProfiles
+now=$(busctl get-property $svc $obj $svc ActiveProfile | cut -d'"' -f2)
+if [ "$now" = performance ]; then new=balanced; else new=performance; fi
+if busctl set-property $svc $obj $svc ActiveProfile s "$new"; then
+  kdialog --passivepopup "Power profile: $new" 4
+else
+  kdialog --error "This computer does not offer a $new profile."
+fi

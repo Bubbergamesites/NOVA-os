@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Gaming Mode
+Exec=nova-gaming
+Icon=applications-games
+Categories=System;

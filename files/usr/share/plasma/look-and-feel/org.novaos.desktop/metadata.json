@@ -1,0 +1,4 @@
+{
+  "KPackageStructure": "Plasma/LookAndFeel",
+  "KPlugin": { "Id": "org.novaos.desktop", "Name": "NOVA OS", "Version": "0.1" }
+}

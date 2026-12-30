@@ -1,0 +1,42 @@
+#!/usr/bin/env python3
+"""NOVA assistant: a small local chat using Ollama."""
+import json, os, subprocess, time, urllib.request
+
+API = "http://127.0.0.1:11434/api/"
+MODEL = os.environ.get("NOVA_AI_MODEL", "llama3.2:3b")
+os.environ.update(OLLAMA_HOST="127.0.0.1:11434", OLLAMA_NO_CLOUD="1")
+
+def call(path, body=None):
+    data = json.dumps(body).encode() if body else None
+    with urllib.request.urlopen(API + path, data=data, timeout=1800) as r:
+        return json.load(r)
+
+def dialog(*args):
+    r = subprocess.run(["kdialog", "--title", "NOVA AI", *args], capture_output=True, text=True)
+    return r.returncode, r.stdout.strip()
+
+def main():
+    try:
+        call("tags")
+    except OSError:
+        subprocess.Popen(["ollama", "serve"], start_new_session=True)
+        time.sleep(3)
+    if not any(m["name"] == MODEL for m in call("tags")["models"]):
+        if dialog("--yesno", f"Download the {MODEL} model (about 2 GB)?")[0]:
+            return
+        dialog("--passivepopup", "Downloading the model. This takes a while.", "8")
+        call("pull", {"model": MODEL, "stream": False})
+    history = []
+    while True:
+        code, text = dialog("--inputbox", "Ask NOVA")
+        if code or not text:
+            return
+        history.append({"role": "user", "content": text})
+        reply = call("chat", {"model": MODEL, "messages": history, "stream": False})["message"]
+        history.append(reply)
+        dialog("--msgbox", reply["content"])
+
+try:
+    main()
+except Exception as e:
+    dialog("--error", f"Assistant error: {e}")

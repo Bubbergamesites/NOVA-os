@@ -1,0 +1,5 @@
+[General]
+AccentColor=110,86,255
+
+[KDE]
+LookAndFeelPackage=org.novaos.desktop
