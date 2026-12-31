@@ -1,0 +1,241 @@
+# NOVA OS: put this file at .github/workflows/nova-os.yml in an empty PUBLIC repo.
+# It writes all the OS files, builds the image, publishes it and makes an installer ISO.
+name: Build NOVA OS
+
+on:
+  workflow_dispatch:        # the "Run workflow" button
+  push:
+    branches: [main]
+  schedule:
+    - cron: "0 6 * * 1"     # weekly rebuild for security updates
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  BASE: ghcr.io/ublue-os/kinoite-main:45
+  # Pinned to the 2026-11-24 builder: the 2026-12-07 one fails on Fedora 45 (osbuild/image-builder#2879)
+  BIB: quay.io/centos-bootc/bootc-image-builder@sha256:a829b782ecee4764edcac472d5672a76f20002143618fcfbd17dc1cc7319e642
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Free disk space
+        uses: ublue-os/remove-unwanted-software@v9
+
+      - name: Write the NOVA files
+        run: |
+          echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/nova-os" >> "$GITHUB_ENV"
+
+          cat > Containerfile <<'EOF'
+          ARG BASE
+          FROM ${BASE}
+          ARG REPO
+          COPY build.sh /tmp/build.sh
+          RUN REPO="$REPO" bash /tmp/build.sh && rm /tmp/build.sh
+          EOF
+
+          cat > build.sh <<'BUILD'
+          #!/usr/bin/env bash
+          set -euo pipefail
+
+          dnf5 install -y firefox gamemode mangohud kdialog rsms-inter-fonts jetbrains-mono-fonts
+          dnf5 clean all
+
+          # The ISO builder looks for Fedora's repo files here
+          cp -n /usr/share/dnf5/repos.d/fedora.repo /usr/share/dnf5/repos.d/fedora-updates.repo /etc/yum.repos.d/ 2>/dev/null || true
+
+          # Flathub for the store
+          mkdir -p /etc/flatpak/remotes.d
+          curl -fsSL -o /etc/flatpak/remotes.d/flathub.flatpakrepo https://dl.flathub.org/repo/flathub.flatpakrepo
+
+          # ---------- Colors ----------
+          C=/usr/share/color-schemes/NovaDark.colors
+          cp /usr/share/color-schemes/BreezeDark.colors "$C"
+          set_c() { kwriteconfig6 --file "$C" --group "$1" --key "$2" "$3"; }
+          set_c General Name "Nova Dark"
+          set_c General ColorScheme NovaDark
+          for g in Window View Button Header Tooltip; do
+            set_c "Colors:$g" ForegroundNormal 238,242,255
+            set_c "Colors:$g" DecorationFocus 139,92,246
+            set_c "Colors:$g" DecorationHover 59,130,246
+          done
+          set_c Colors:Window BackgroundNormal 11,16,32
+          set_c Colors:View BackgroundNormal 21,27,46
+          set_c Colors:Header BackgroundNormal 11,16,32
+          set_c Colors:Button BackgroundNormal 30,38,64
+          set_c Colors:Selection BackgroundNormal 37,99,235
+          set_c Colors:Selection ForegroundNormal 255,255,255
+
+          # ---------- Wallpaper ----------
+          W=/usr/share/wallpapers/Nova
+          mkdir -p $W/contents/images
+          echo '{"KPlugin":{"Id":"Nova","Name":"Nova"}}' > $W/metadata.json
+          cat > $W/contents/images/1920x1080.svg <<'SVG'
+          <svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080">
+            <defs><radialGradient id="g" cx="78%" cy="80%" r="65%">
+              <stop offset="0" stop-color="#8B5CF6"/>
+              <stop offset=".45" stop-color="#3B82F6" stop-opacity=".45"/>
+              <stop offset="1" stop-color="#0B1020" stop-opacity="0"/>
+            </radialGradient></defs>
+            <rect width="1920" height="1080" fill="#0B1020"/>
+            <rect width="1920" height="1080" fill="url(#g)"/>
+            <path d="M1500 700 L1520 840 L1680 870 L1520 895 L1500 1010 L1480 895 L1370 870 L1480 840 Z" fill="#EEF2FF" opacity=".85"/>
+          </svg>
+          SVG
+
+          # ---------- Global theme, top bar, dock, widgets ----------
+          T=/usr/share/plasma/look-and-feel/org.nova.desktop
+          mkdir -p $T/contents/layouts
+          echo '{"KPackageStructure":"Plasma/LookAndFeel","KPlugin":{"Id":"org.nova.desktop","Name":"NOVA"}}' > $T/metadata.json
+          cat > $T/contents/defaults <<'DEF'
+          [kdeglobals][General]
+          ColorScheme=NovaDark
+
+          [kwinrc][org.kde.kdecoration2]
+          ButtonsOnRight=IAX
+
+          [Wallpaper]
+          Image=Nova
+          DEF
+          cat > $T/contents/layouts/org.kde.plasma.desktop-layout.js <<'JS'
+          var top = new Panel;
+          top.location = "top";
+          top.height = 32;
+          ["kickoff", "appmenu", "panelspacer", "systemtray", "digitalclock"]
+            .forEach(function (w) { top.addWidget("org.kde.plasma." + w); });
+
+          var dock = new Panel;
+          dock.location = "bottom";
+          dock.height = 56;
+          dock.floating = true;
+          dock.alignment = "center";
+          dock.lengthMode = "fit";
+          dock.hiding = "dodgewindows";
+          dock.addWidget("org.kde.plasma.icontasks");
+          dock.addWidget("org.kde.plasma.trash");
+
+          desktops().forEach(function (d) {
+            d.wallpaperPlugin = "org.kde.image";
+            d.currentConfigGroup = ["Wallpaper", "org.kde.image", "General"];
+            d.writeConfig("Image", "file:///usr/share/wallpapers/Nova/contents/images/1920x1080.svg");
+            d.addWidget("org.kde.plasma.digitalclock", 40, 60, 320, 140);
+            d.addWidget("org.kde.plasma.systemmonitor", 40, 220, 320, 220);
+          });
+          JS
+
+          K=/etc/xdg/kdeglobals
+          kwriteconfig6 --file $K --group KDE --key LookAndFeelPackage org.nova.desktop
+          kwriteconfig6 --file $K --group General --key ColorScheme NovaDark
+          kwriteconfig6 --file $K --group General --key font "Inter,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1"
+          kwriteconfig6 --file $K --group General --key fixed "JetBrains Mono,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1"
+
+          # ---------- Browser defaults and store name ----------
+          mkdir -p /etc/firefox/policies
+          cat > /etc/firefox/policies/policies.json <<'POL'
+          {"policies": {"DisableTelemetry": true, "DisableFirefoxStudies": true,
+            "DontCheckDefaultBrowser": true,
+            "EnableTrackingProtection": {"Value": true}}}
+          POL
+          sed -i -E 's/^Name(\[[^]]*\])?=Discover$/Name\1=Nova Store/' /usr/share/applications/org.kde.discover.desktop
+
+          # ---------- Gaming mode ----------
+          cat > /usr/bin/nova-gaming <<'GAME'
+          #!/usr/bin/env bash
+          case "${1:-}" in
+            on)    tuned-adm profile throughput-performance ;;
+            off)   tuned-adm profile balanced ;;
+            setup) flatpak install -y flathub com.valvesoftware.Steam ;;
+            *)     echo "Usage: nova-gaming on|off|setup"; exit 1 ;;
+          esac
+          GAME
+
+          # ---------- AI assistant (only installed when asked for) ----------
+          cat > /usr/bin/nova-ai <<'AI'
+          #!/usr/bin/env bash
+          if ! flatpak info com.jeffser.Alpaca >/dev/null 2>&1; then
+            kdialog --yesno "Ask Nova uses the Alpaca app for local AI. Download it now?" || exit 0
+            flatpak install -y flathub com.jeffser.Alpaca || { kdialog --error "Install failed."; exit 1; }
+          fi
+          exec flatpak run com.jeffser.Alpaca
+          AI
+
+          # ---------- Theme marketplace (color files only) ----------
+          cat > /usr/bin/nova-theme <<'THEME'
+          #!/usr/bin/env bash
+          set -e
+          name=$(kdialog --inputbox "Theme name (a file in the themes folder on GitHub)") || exit 0
+          [[ "$name" =~ ^[A-Za-z0-9_-]+$ ]] || { kdialog --error "Letters, numbers, - and _ only."; exit 1; }
+          dir="$HOME/.local/share/color-schemes"
+          mkdir -p "$dir"
+          tmp=$(mktemp)
+          curl -fsSL "https://raw.githubusercontent.com/@REPO@/main/themes/$name.colors" -o "$tmp" \
+            || { kdialog --error "Theme not found."; exit 1; }
+          mv "$tmp" "$dir/$name.colors"
+          plasma-apply-colorscheme "$name"
+          THEME
+          sed -i "s|@REPO@|$REPO|" /usr/bin/nova-theme
+
+          # ---------- Nova Settings ----------
+          cat > /usr/bin/nova-settings <<'SET'
+          #!/usr/bin/env bash
+          pick=$(kdialog --title "Nova Settings" --menu "Choose" \
+            on "Gaming mode on" off "Gaming mode off" steam "Install Steam" \
+            theme "Get a theme" ai "Ask Nova" system "System Settings") || exit 0
+          case "$pick" in
+            on|off) nova-gaming "$pick" ;;
+            steam)  nova-gaming setup && kdialog --msgbox "Steam is installed." ;;
+            theme)  nova-theme ;;
+            ai)     nova-ai ;;
+            system) systemsettings ;;
+          esac
+          SET
+          chmod 755 /usr/bin/nova-{gaming,ai,theme,settings}
+
+          entry() { printf '[Desktop Entry]\nType=Application\nName=%s\nExec=%s\nIcon=%s\nCategories=System;\n' "$1" "$2" "$3" > "/usr/share/applications/$2.desktop"; }
+          entry "Nova Settings" nova-settings preferences-system
+          entry "Ask Nova" nova-ai help-about
+          BUILD
+
+          cat > iso.toml <<EOF
+          # No disk commands here, so the installer asks which drive to use
+          [customizations.installer.kickstart]
+          contents = """
+          %post
+          bootc switch --mutate-in-place --transport registry ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/nova-os:latest
+          %end
+          """
+          EOF
+
+      - name: Build the image
+        run: |
+          sudo podman build --pull=newer \
+            --build-arg BASE="$BASE" --build-arg REPO="$GITHUB_REPOSITORY" \
+            -t "$IMAGE:latest" .
+
+      - name: Publish the image
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$TOKEN" | sudo podman login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          sudo podman push "$IMAGE:latest"
+
+      - name: Build the installer ISO
+        run: |
+          mkdir -p output
+          sudo podman run --rm --privileged --security-opt label=type:unconfined_t \
+            -v ./iso.toml:/config.toml:ro \
+            -v ./output:/output \
+            -v /var/lib/containers/storage:/var/lib/containers/storage \
+            "$BIB" --type anaconda-iso --rootfs btrfs "$IMAGE:latest"
+
+      - name: Upload the ISO
+        uses: actions/upload-artifact@v4
+        with:
+          name: nova-os-iso
+          path: output/bootiso/install.iso
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
